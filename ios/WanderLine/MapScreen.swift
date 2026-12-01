@@ -704,8 +704,10 @@ struct MapScreen: View {
                 .font(.subheadline)
             HStack {
                 Text("速度").font(.subheadline)
-                Slider(value: $speed, in: 1...20, step: 0.5)
-                Text(String(format: "%.1f km/h", speed)).font(.subheadline.monospacedDigit()).frame(width: 76, alignment: .trailing)
+                Slider(value: Binding(get: { Double(SpeedScale.index(of: speed)) },
+                                      set: { speed = SpeedScale.values[Int($0.rounded())] }),
+                       in: 0...Double(SpeedScale.values.count - 1), step: 1)
+                Text(SpeedScale.text(speed)).font(.subheadline.monospacedDigit()).frame(width: 76, alignment: .trailing)
             }
             if engine.walking || engine.finished {
                 VStack(spacing: 4) {
@@ -961,5 +963,21 @@ final class RouteStore: ObservableObject {
 
     private func persist() {
         if let d = try? JSONEncoder().encode(items) { UserDefaults.standard.set(d, forKey: key); Keychain.write(d, key) }
+    }
+}
+
+/// 速度滑桿的刻度：走路速度細（每 0.5），快的時候粗一點（每 1、每 5），最高 300 km/h
+enum SpeedScale {
+    static let values: [Double] = Array(stride(from: 1.0, through: 20, by: 0.5))
+        + Array(stride(from: 21.0, through: 60, by: 1))
+        + Array(stride(from: 65.0, through: 300, by: 5))
+
+    /// 最接近 v 的那一格
+    static func index(of v: Double) -> Int {
+        values.indices.min { abs(values[$0] - v) < abs(values[$1] - v) } ?? 0
+    }
+
+    static func text(_ v: Double) -> String {
+        v.rounded() == v ? String(format: "%.0f km/h", v) : String(format: "%.1f km/h", v)
     }
 }

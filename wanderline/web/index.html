@@ -75,7 +75,7 @@
       <button id="undo">復原一點</button><button id="clearRoute">清空</button>
     </div>
     <div class="row" style="margin-top:8px">
-      <span>速度</span><input id="speed" type="range" min="1" max="20" step="0.5" value="4.5" style="flex:1"><b id="speedv">4.5</b><span class="mut">km/h</span>
+      <span>速度</span><input id="speed" type="range" min="0" max="126" step="1" value="7" style="flex:1"><b id="speedv">4.5</b><span class="mut">km/h</span>
     </div>
     <div class="row" style="margin-top:8px">
       <select id="mode" style="width:auto"><option value="once">走一次</option><option value="loop">繞圈</option><option value="back">來回走</option></select>
@@ -181,7 +181,7 @@ document.addEventListener('keyup', e => keys.delete(keyDir(e.key)));
 function keyDir(k) { return { ArrowUp: 'n', w: 'n', W: 'n', ArrowDown: 's', s: 's', S: 's', ArrowLeft: 'w', a: 'w', A: 'w', ArrowRight: 'e', d: 'e', D: 'e' }[k]; }
 setInterval(async () => {
   if (!keys.size || !lastPos) return;
-  const step = (+$('speed').value / 3.6) * 0.5; // 每 0.5 秒
+  const step = (kmh() / 3.6) * 0.5; // 每 0.5 秒
   let dn = 0, de = 0; if (keys.has('n')) dn++; if (keys.has('s')) dn--; if (keys.has('e')) de++; if (keys.has('w')) de--;
   const len = Math.hypot(dn, de); if (!len) return;
   const lat = lastPos[0] + (dn / len) * step / 111320, lng = lastPos[1] + (de / len) * step / (111320 * Math.cos(lastPos[0] * Math.PI / 180));
@@ -226,16 +226,24 @@ function straight(a) { let d = 0; for (let i = 1; i < a.length; i++) d += map.di
 $('snap').onchange = () => redraw();
 $('undo').onclick = () => { pts.pop(); redraw(); };
 $('clearRoute').onclick = () => { pts = []; redraw(); };
-$('speed').oninput = () => { $('speedv').textContent = $('speed').value; store.set('speed', $('speed').value); routeInfo(); };
+// 速度刻度：走路速度細（0.5），快的時候粗一點，最高 300 km/h；滑桿值是刻度的第幾格
+const SPEEDS = [];
+for (let v = 1; v <= 20; v += 0.5) SPEEDS.push(v);
+for (let v = 21; v <= 60; v++) SPEEDS.push(v);
+for (let v = 65; v <= 300; v += 5) SPEEDS.push(v);
+const kmh = () => SPEEDS[+$('speed').value];
+const speedIndex = v => SPEEDS.reduce((b, s, i) => Math.abs(s - v) < Math.abs(SPEEDS[b] - v) ? i : b, 0);
+$('speed').max = SPEEDS.length - 1;
+$('speed').oninput = () => { $('speedv').textContent = kmh(); store.set('speed', String(kmh())); routeInfo(); };
 function routeInfo() {
   const path = currentPath(); if (path.length < 2) return;
-  const m = straight(path), min = Math.max(1, Math.round(m / (+$('speed').value / 3.6) / 60));
+  const m = straight(path), min = Math.max(1, Math.round(m / (kmh() / 3.6) / 60));
   const what = fixedLabel || ($('snap').checked && snapped ? '沿街道' : '直線');
   $('routeinfo').textContent = `${what} ${km(m)}・用目前速度約 ${min} 分鐘`;
 }
-$('speed').value = store.get('speed', '4.5'); $('speedv').textContent = $('speed').value;
+$('speed').value = speedIndex(+store.get('speed', '4.5')); $('speedv').textContent = kmh();
 $('walk').onclick = () => run(async () => {
-  await api('/api/walk', { points: currentPath(), speed_kmh: +$('speed').value, mode: $('mode').value, jitter_m: $('jitter').checked ? 1.5 : 0 });
+  await api('/api/walk', { points: currentPath(), speed_kmh: kmh(), mode: $('mode').value, jitter_m: $('jitter').checked ? 1.5 : 0 });
   await poll();
 });
 $('pause').onclick = () => run(async () => { await api('/api/walk/pause', {}); await poll(); });
